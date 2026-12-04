@@ -39,6 +39,18 @@ python -m pytest -q
 
 Tests instantiate fresh repositories and do not require a database.
 
+## Summary and simulated probes
+
+`GET /devices/summary` reports total, online, offline, and sorted unique device types. `GET /devices/{device_id}/probe` returns a simulated result after a short asynchronous wait. It does not contact a real device, change status, create alerts, or persist data.
+
+Compare sequential and concurrent waits:
+
+```bash
+python -m examples.async_probe_demo
+```
+
+All data remains in memory and resets whenever the application process restarts.
+
 ## Architecture
 
 - Routes validate HTTP requests and translate service errors into HTTP responses.

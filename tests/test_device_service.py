@@ -1,9 +1,12 @@
 from datetime import timedelta
 
+import asyncio
+
 import pytest
 
 from app.models import DeviceCreate
 from app.repositories.device_repository import InMemoryDeviceRepository
+from app.services.probe import simulate_device_probe
 from app.services.device_service import (
     DeviceAlreadyExistsError,
     DeviceNotFoundError,
@@ -80,3 +83,34 @@ def test_repository_returns_copies(setup_service):
     alerts = repository.list_alerts()
     alerts[0].message = "changed"
     assert repository.list_alerts()[0].message != "changed"
+
+
+def test_empty_summary(setup_service):
+    service, _ = setup_service
+    assert service.get_device_summary().model_dump() == {
+        "total_devices": 0,
+        "online_count": 0,
+        "offline_count": 0,
+        "device_types": [],
+    }
+
+
+def test_populated_summary(setup_service):
+    service, _ = setup_service
+    service.register(make_device())
+    service.register(DeviceCreate(device_id="SW-102", name="Switch", device_type="switch", ip_address="192.168.10.2"))
+    service.register(DeviceCreate(device_id="RTR-103", name="Router 3", device_type="router", ip_address="192.168.10.3", status="offline"))
+    assert service.get_device_summary().model_dump() == {
+        "total_devices": 3,
+        "online_count": 2,
+        "offline_count": 1,
+        "device_types": ["router", "switch"],
+    }
+
+
+def test_simulated_probe():
+    assert asyncio.run(simulate_device_probe("RTR-101")) == {
+        "device_id": "RTR-101",
+        "reachable": True,
+        "simulated": True,
+    }

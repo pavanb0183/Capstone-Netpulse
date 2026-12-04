@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+
+{% block title %}NetPulse - Dashboard{% endblock %}
+
+{% block content %}
+<section class="page-heading">
+    <div>
+        <p class="eyebrow">FLEET OVERVIEW</p>
+        <h1>Network operations</h1>
+    </div>
+    <a class="primary-button" href="{% url 'admin:devices_device_add' %}">+ Add Device</a>
+</section>
+
+<section class="summary-grid" aria-label="Device summary">
+    <article class="summary-card"><span>Total devices</span><strong>{{ total_devices }}</strong><small>Registered inventory</small></article>
+    <article class="summary-card online"><span>Online</span><strong>{{ online_count }}</strong><small>Available devices</small></article>
+    <article class="summary-card offline"><span>Offline</span><strong>{{ offline_count }}</strong><small>Needs attention</small></article>
+    <article class="summary-card locations"><span>Locations</span><strong>{{ location_count }}</strong><small>Distinct sites</small></article>
+</section>
+
+<section class="dashboard-panel">
+    <div class="section-heading">
+        <div><p class="eyebrow">DEVICE INVENTORY</p><h2>Current fleet</h2></div>
+        <a href="{% url 'devices:device_list' %}">View inventory</a>
+    </div>
+    {% if total_devices %}
+        <p class="panel-copy">The dashboard is connected to the Django ORM and independent SQLite database.</p>
+    {% else %}
+        <p class="empty-state">No devices are registered yet. Add one in Django Admin or run the seed command.</p>
+    {% endif %}
+</section>
+{% endblock %}

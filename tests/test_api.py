@@ -64,6 +64,7 @@ def test_openapi_contract(client):
         ("post", "/devices"), ("get", "/devices"), ("get", "/devices/{device_id}"),
         ("patch", "/devices/{device_id}/status"), ("get", "/alerts"), ("get", "/health"),
         ("get", "/devices/summary"), ("get", "/devices/{device_id}/probe"),
+        ("get", "/analytics/devices"),
     }
     assert "409" in schema["paths"]["/devices"]["post"]["responses"]
     assert "404" in schema["paths"]["/devices/{device_id}"]["get"]["responses"]

@@ -1,15 +1,23 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { fetchDeviceSummary, fetchDevices, registerDevice, type Device, type DeviceCreate, type DeviceFilters, type DeviceStatus, type DeviceSummary, type DeviceType } from './api'
+import { fetchDeviceAnalytics, fetchDeviceSummary, fetchDevices, registerDevice, type Device, type DeviceAnalytics, type DeviceCreate, type DeviceFilters, type DeviceStatus, type DeviceSummary, type DeviceType } from './api'
 import './App.css'
 
 const emptyFilters: DeviceFilters = { search: '', status: '', deviceType: '' }
 
+function formatTimestamp(value: string) {
+  const timestamp = new Date(value)
+  return Number.isNaN(timestamp.getTime()) ? value : timestamp.toLocaleString()
+}
+
 function App() {
   const [devices, setDevices] = useState<Device[]>([])
   const [summary, setSummary] = useState<DeviceSummary | null>(null)
+  const [analytics, setAnalytics] = useState<DeviceAnalytics | null>(null)
   const [filters, setFilters] = useState<DeviceFilters>(emptyFilters)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [analyticsLoading, setAnalyticsLoading] = useState(true)
+  const [analyticsError, setAnalyticsError] = useState<string | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
   const [formOpen, setFormOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -23,12 +31,7 @@ function App() {
       setLoading(true)
       setError(null)
       try {
-        const [deviceRows, fullSummary] = await Promise.all([
-          fetchDevices(filters, controller.signal),
-          fetchDeviceSummary(controller.signal),
-        ])
-        setDevices(deviceRows)
-        setSummary(fullSummary)
+        setDevices(await fetchDevices(filters, controller.signal))
       } catch (requestError) {
         if (requestError instanceof DOMException && requestError.name === 'AbortError') return
         setError(requestError instanceof Error ? requestError.message : 'Unable to load devices')
@@ -40,6 +43,31 @@ function App() {
     void loadInventory()
     return () => controller.abort()
   }, [filters, refreshKey])
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    async function loadAnalytics() {
+      setAnalyticsLoading(true)
+      setAnalyticsError(null)
+      try {
+        const [fullSummary, deviceAnalytics] = await Promise.all([
+          fetchDeviceSummary(controller.signal),
+          fetchDeviceAnalytics(controller.signal),
+        ])
+        setSummary(fullSummary)
+        setAnalytics(deviceAnalytics)
+      } catch (requestError) {
+        if (requestError instanceof DOMException && requestError.name === 'AbortError') return
+        setAnalyticsError(requestError instanceof Error ? requestError.message : 'Unable to load analytics')
+      } finally {
+        if (!controller.signal.aborted) setAnalyticsLoading(false)
+      }
+    }
+
+    void loadAnalytics()
+    return () => controller.abort()
+  }, [refreshKey])
 
   async function handleRegister(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -133,6 +161,88 @@ function App() {
             <div className="summary-label"><span className="summary-icon offline-icon" aria-hidden="true">◌</span>Offline</div>
             <div className="summary-value">{summary?.offline_count ?? '—'}</div>
             <div className="summary-foot">Devices needing attention</div>
+          </article>
+        </section>
+
+        <section className="analytics-grid" aria-label="Device and alert analytics">
+          <article className="analytics-panel" aria-labelledby="device-analytics-title">
+            <div className="analytics-panel-heading">
+              <div><p className="eyebrow">FLEET HEALTH</p><h2 id="device-analytics-title">Device analytics</h2></div>
+              <div className="chart-legend" aria-label="Chart legend">
+                <span><i className="legend-online" />Online</span>
+                <span><i className="legend-offline" />Offline</span>
+              </div>
+            </div>
+            {analyticsLoading && <div className="analytics-state" role="status">Loading device analytics…</div>}
+            {!analyticsLoading && analyticsError && <div className="analytics-state analytics-error" role="alert">{analyticsError}</div>}
+            {!analyticsLoading && !analyticsError && analytics && (
+              <div className="type-analytics-list">
+                {analytics.devices_by_type.map((group) => {
+                  const onlineWidth = group.total_count ? `${(group.online_count / group.total_count) * 100}%` : '0%'
+                  const offlineWidth = group.total_count ? `${(group.offline_count / group.total_count) * 100}%` : '0%'
+                  return (
+                    <div className="type-analytics-row" key={group.device_type}>
+                      <div className="type-analytics-meta">
+                        <span>{group.device_type}</span>
+                        <strong>{group.total_count}</strong>
+                      </div>
+                      <div className="stacked-bar" role="img" aria-label={`${group.device_type}: ${group.online_count} online, ${group.offline_count} offline`}>
+                        <span className="bar-online" style={{ width: onlineWidth }} />
+                        <span className="bar-offline" style={{ width: offlineWidth }} />
+                      </div>
+                      <div className="type-analytics-counts"><span>{group.online_count} online</span><span>{group.offline_count} offline</span></div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </article>
+
+          <article className="analytics-panel alert-analytics-panel" aria-labelledby="alert-analytics-title">
+            <div className="analytics-panel-heading">
+              <div><p className="eyebrow">EVENT ACTIVITY</p><h2 id="alert-analytics-title">Alert analytics</h2></div>
+            </div>
+            {analyticsLoading && <div className="analytics-state" role="status">Loading alert analytics…</div>}
+            {!analyticsLoading && analyticsError && <div className="analytics-state analytics-error" role="alert">{analyticsError}</div>}
+            {!analyticsLoading && !analyticsError && analytics && (
+              <>
+                <div className="alert-stat-grid">
+                  <div><span>Total alerts</span><strong>{analytics.total_alerts}</strong></div>
+                  <div><span>Repeated devices</span><strong>{analytics.repeated_alert_devices.length}</strong></div>
+                </div>
+                <div className="alert-subsection">
+                  <h3>Repeated-alert devices</h3>
+                  {analytics.repeated_alert_devices.length === 0 ? (
+                    <p className="analytics-empty">No devices have repeated alerts.</p>
+                  ) : (
+                    <div className="repeat-device-list">
+                      {analytics.repeated_alert_devices.map((device) => (
+                        <div className="repeat-device-row" key={device.device_id}>
+                          <span><strong>{device.device_name}</strong><small>{device.device_id}</small></span>
+                          <span className="alert-count">{device.alert_count} alerts</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div className="alert-subsection latest-alerts-section">
+                  <h3>Latest alerts</h3>
+                  {analytics.latest_alerts.length === 0 ? (
+                    <p className="analytics-empty">No alerts recorded.</p>
+                  ) : (
+                    <div className="latest-alert-list">
+                      {analytics.latest_alerts.map((alert) => (
+                        <article className="latest-alert-card" key={alert.alert_id}>
+                          <div className="latest-alert-head"><strong>{alert.device_name}</strong><time dateTime={alert.timestamp}>{formatTimestamp(alert.timestamp)}</time></div>
+                          <p>{alert.message}</p>
+                          <span>{alert.device_id}</span>
+                        </article>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
           </article>
         </section>
 

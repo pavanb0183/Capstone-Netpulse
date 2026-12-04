@@ -4,7 +4,7 @@ import structlog
 from sqlalchemy.orm import Session
 
 from app.db.database import get_session
-from app.models import AlertResponse, DeviceCreate, DeviceResponse, DeviceSummary, ProbeResponse, StatusUpdate
+from app.models import AlertResponse, DeviceAnalyticsResponse, DeviceCreate, DeviceResponse, DeviceSummary, ProbeResponse, StatusUpdate
 from app.repositories.sqlalchemy_device_repository import SQLAlchemyDeviceRepository
 from app.services.device_service import DeviceService
 from app.services.probe import simulate_device_probe
@@ -54,6 +54,11 @@ def list_devices(
 @router.get("/devices/summary", response_model=DeviceSummary)
 def device_summary(device_service: DeviceService = Depends(get_service)):
     return device_service.get_device_summary()
+
+
+@router.get("/analytics/devices", response_model=DeviceAnalyticsResponse)
+def device_analytics(device_repository: SQLAlchemyDeviceRepository = Depends(get_repository)):
+    return device_repository.get_device_analytics()
 
 
 @router.get(

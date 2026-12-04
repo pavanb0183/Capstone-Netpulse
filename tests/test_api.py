@@ -1,6 +1,8 @@
 import pytest
 from fastapi.testclient import TestClient
+from types import SimpleNamespace
 
+from app.auth import get_current_user
 from app.main import app
 from app.repositories.device_repository import InMemoryDeviceRepository
 from app.routes.devices import get_repository, get_service
@@ -13,6 +15,7 @@ def client():
     service = DeviceService(repository)
     app.dependency_overrides[get_repository] = lambda: repository
     app.dependency_overrides[get_service] = lambda: service
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(username="test-admin", role="admin", is_active=True)
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
@@ -65,6 +68,7 @@ def test_openapi_contract(client):
         ("patch", "/devices/{device_id}/status"), ("get", "/alerts"), ("get", "/health"),
         ("get", "/devices/summary"), ("get", "/devices/{device_id}/probe"),
         ("get", "/analytics/devices"),
+        ("post", "/auth/login"), ("get", "/auth/me"),
     }
     assert "409" in schema["paths"]["/devices"]["post"]["responses"]
     assert "404" in schema["paths"]["/devices/{device_id}"]["get"]["responses"]

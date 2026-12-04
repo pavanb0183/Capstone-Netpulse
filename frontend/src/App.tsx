@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { fetchDeviceAnalytics, fetchDeviceSummary, fetchDevices, registerDevice, type Device, type DeviceAnalytics, type DeviceCreate, type DeviceFilters, type DeviceStatus, type DeviceSummary, type DeviceType } from './api'
+import { fetchDeviceAnalytics, fetchDeviceSummary, fetchDevices, registerDevice, updateDeviceStatus, type AuthUser, type Device, type DeviceAnalytics, type DeviceCreate, type DeviceFilters, type DeviceStatus, type DeviceSummary, type DeviceType } from './api'
+import { useAuth } from './AuthContext'
+import { LoginPage } from './LoginPage'
 import './App.css'
 
 const emptyFilters: DeviceFilters = { search: '', status: '', deviceType: '' }
@@ -9,7 +11,7 @@ function formatTimestamp(value: string) {
   return Number.isNaN(timestamp.getTime()) ? value : timestamp.toLocaleString()
 }
 
-function App() {
+function Dashboard({ user, onLogout }: { user: AuthUser; onLogout: () => void }) {
   const [devices, setDevices] = useState<Device[]>([])
   const [summary, setSummary] = useState<DeviceSummary | null>(null)
   const [analytics, setAnalytics] = useState<DeviceAnalytics | null>(null)
@@ -23,6 +25,9 @@ function App() {
   const [submitting, setSubmitting] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
+  const [statusDrafts, setStatusDrafts] = useState<Record<string, DeviceStatus>>({})
+  const [statusSaving, setStatusSaving] = useState<string | null>(null)
+  const [statusError, setStatusError] = useState<string | null>(null)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -96,6 +101,27 @@ function App() {
     }
   }
 
+  async function saveDeviceStatus(device: Device) {
+    const nextStatus = statusDrafts[device.device_id] ?? device.status
+    if (nextStatus === device.status) return
+    setStatusSaving(device.device_id)
+    setStatusError(null)
+    try {
+      await updateDeviceStatus(device.device_id, nextStatus)
+      setSuccessMessage(`${device.name} status updated.`)
+      setStatusDrafts((drafts) => {
+        const next = { ...drafts }
+        delete next[device.device_id]
+        return next
+      })
+      setRefreshKey((key) => key + 1)
+    } catch (requestError) {
+      setStatusError(requestError instanceof Error ? requestError.message : 'Unable to update device status')
+    } finally {
+      setStatusSaving(null)
+    }
+  }
+
   function updateFilter<K extends keyof DeviceFilters>(key: K, value: DeviceFilters[K]) {
     setFilters((current) => ({ ...current, [key]: value }))
   }
@@ -113,7 +139,9 @@ function App() {
           <span className="connection-dot" aria-hidden="true" />
           <span>Network operations</span>
           <span className="topbar-divider" />
-          <span className="environment-label">LOCAL</span>
+          <span className="account-name">{user.username}</span>
+          <span className="role-badge">{user.role}</span>
+          <button type="button" className="logout-button" onClick={onLogout}>Log out</button>
         </div>
       </header>
 
@@ -138,9 +166,11 @@ function App() {
                 <path d="M5.6 9a7 7 0 0 1 11.6-2L20 12M4 12l2.8 5a7 7 0 0 0 11.6-2" />
               </svg>
             </button>
-            <button className="add-device-button" type="button" onClick={() => { setFormError(null); setFormOpen(true) }}>
-              <span aria-hidden="true">+</span>Add Device
-            </button>
+            {user.role === 'admin' && (
+              <button className="add-device-button" type="button" onClick={() => { setFormError(null); setFormOpen(true) }}>
+                <span aria-hidden="true">+</span>Add Device
+              </button>
+            )}
           </div>
         </section>
 
@@ -287,6 +317,8 @@ function App() {
             {hasActiveFilters && <button className="clear-filters" type="button" onClick={() => setFilters(emptyFilters)}>Clear filters</button>}
           </div>
 
+          {statusError && <p className="form-error status-error" role="alert">{statusError}</p>}
+
           {loading && <div className="state-panel" role="status"><span className="spinner" />Loading device inventory…</div>}
           {!loading && error && (
             <div className="state-panel error-panel" role="alert">
@@ -310,6 +342,7 @@ function App() {
                     <th scope="col">Type</th>
                     <th scope="col">IP address</th>
                     <th scope="col">Status</th>
+                    {user.role === 'admin' && <th scope="col">Admin action</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -329,6 +362,28 @@ function App() {
                           <span className="status-dot" />{device.status}
                         </span>
                       </td>
+                      {user.role === 'admin' && (
+                        <td>
+                          <div className="row-status-control">
+                            <label className="sr-only" htmlFor={`status-${device.device_id}`}>Set status for {device.name}</label>
+                            <select
+                              id={`status-${device.device_id}`}
+                              value={statusDrafts[device.device_id] ?? device.status}
+                              onChange={(event) => setStatusDrafts((drafts) => ({ ...drafts, [device.device_id]: event.target.value as DeviceStatus }))}
+                            >
+                              <option value="online">Online</option>
+                              <option value="offline">Offline</option>
+                            </select>
+                            <button
+                              type="button"
+                              disabled={statusSaving === device.device_id || (statusDrafts[device.device_id] ?? device.status) === device.status}
+                              onClick={() => void saveDeviceStatus(device)}
+                            >
+                              {statusSaving === device.device_id ? 'Saving' : 'Save'}
+                            </button>
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -397,6 +452,12 @@ function App() {
       )}
     </div>
   )
+}
+
+function App() {
+  const { user, login, logout } = useAuth()
+  if (!user) return <LoginPage onLogin={login} />
+  return <Dashboard user={user} onLogout={logout} />
 }
 
 export default App

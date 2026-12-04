@@ -1,6 +1,6 @@
 # NetPulse
 
-NetPulse is a small modular monolith for registering devices and recording offline transitions. It does not ping devices or use a database. All data is in memory and is lost when the application process restarts.
+NetPulse is a small modular monolith for registering devices and recording offline transitions. Devices, alerts and users are stored in the local SQLite database `netpulse.db` and persist across application restarts. This is a learning project, not a production monitoring platform.
 
 ## Start
 
@@ -10,10 +10,28 @@ From the project root on Linux:
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-uvicorn app.main:app --reload
+python -m uvicorn app.main:app --reload --port 8001
 ```
 
-Open http://127.0.0.1:8000/docs for Swagger UI or http://127.0.0.1:8000/openapi.json for the API schema. In VS Code, select `.venv/bin/python` as the Python interpreter if it is not already selected.
+Open http://127.0.0.1:8001/docs for Swagger UI or http://127.0.0.1:8001/openapi.json for the API schema. The Vite proxy targets this backend port. In VS Code, select `.venv/bin/python` as the Python interpreter if it is not already selected.
+
+## Authentication and roles
+
+The public routes are `GET /health`, `POST /auth/login`, local `/docs`, and `/openapi.json`. Login returns a 30-minute HS256 bearer token; call `GET /auth/me` to inspect the safe profile. All device, alert, analytics, summary and probe reads require authentication. `admin` can also register devices and update status; `viewer` receives 403 for those writes. The API checks the active user and current role in SQLite on every request.
+
+The first application import generates a strong local `JWT_SECRET_KEY` in the ignored `.env` if it is absent. Add distinct `DEMO_ADMIN_PASSWORD` and `DEMO_VIEWER_PASSWORD` values of at least 14 characters to `.env`, then run:
+
+```bash
+python -m scripts.seed_users
+```
+
+The seed command creates `demo-admin` and `demo-viewer` once, does not overwrite existing accounts, and prints counts only. Keep `.env` private; `.env.example` contains placeholders. Never paste passwords or tokens into chat or source files.
+
+The React client keeps access tokens in memory only. Refreshing the browser requires signing in again. It clears the token and mounted dashboard state on logout or a protected 401. A 403 shows a permission error without logging the user out.
+
+Argon2 hashes passwords; JWT signing uses a separately generated local secret. Password hashing protects stored credentials while signing protects token integrity. Tokens are not password hashes, and neither should appear in profile responses or logs.
+
+Local limitations: HTTP only, no MFA, refresh tokens, server-side token revocation, password reset, or production rate limiting. Use HTTPS and deployment secret management before any real deployment.
 
 ## Swagger walkthrough
 

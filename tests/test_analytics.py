@@ -4,7 +4,9 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
+from types import SimpleNamespace
 
+from app.auth import get_current_user
 from app.db.database import Base, get_session
 from app.db.models import AlertRow, DeviceRow
 from app.main import app
@@ -31,11 +33,13 @@ def analytics_client(tmp_path):
             session.close()
 
     app.dependency_overrides[get_session] = override_get_session
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(username="test-viewer", role="viewer", is_active=True)
     try:
         with TestClient(app) as client:
             yield client, test_sessions
     finally:
         app.dependency_overrides.pop(get_session, None)
+        app.dependency_overrides.pop(get_current_user, None)
         engine.dispose()
 
 

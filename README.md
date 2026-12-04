@@ -1,0 +1,49 @@
+# NetPulse
+
+NetPulse is a small modular monolith for registering devices and recording offline transitions. It does not ping devices or use a database. All data is in memory and is lost when the application process restarts.
+
+## Start
+
+From the project root on Linux:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+uvicorn app.main:app --reload
+```
+
+Open http://127.0.0.1:8000/docs for Swagger UI or http://127.0.0.1:8000/openapi.json for the API schema. In VS Code, select `.venv/bin/python` as the Python interpreter if it is not already selected.
+
+## Swagger walkthrough
+
+For a clean walkthrough, restart the server first. In `POST /devices`, select Try it out and submit:
+
+```json
+{
+  "device_id": "RTR-101",
+  "name": "Branch Router",
+  "device_type": "router",
+  "ip_address": "192.168.10.1",
+  "status": "online"
+}
+```
+
+Expect 201. In `PATCH /devices/{device_id}/status`, enter `RTR-101` and submit `{"status":"offline"}` twice. Both responses are 200. `GET /alerts` returns exactly one alert. Registering `RTR-101` again returns 409. A missing device returns 404; invalid fields return 422. Restart the process or use another ID to repeat the walkthrough.
+
+## Tests
+
+```bash
+python -m pytest -q
+```
+
+Tests instantiate fresh repositories and do not require a database.
+
+## Architecture
+
+- Routes validate HTTP requests and translate service errors into HTTP responses.
+- The service enforces duplicate and missing-device rules and detects online-to-offline transitions.
+- The repository owns the device dictionary and alert list, returning copies to callers.
+- The event creates a UTC-stamped offline alert and saves it through the repository.
+
+These modules run together as one deployable application, so NetPulse is a modular monolith. A future database repository can implement the same `DeviceRepository` interface and be injected into `DeviceService` without changing the service's business rules. FastAPI generates `/openapi.json` from the route declarations and Pydantic models; Swagger UI displays that schema and its examples.

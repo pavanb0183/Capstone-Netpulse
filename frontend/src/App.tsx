@@ -1,33 +1,34 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
+import { fetchDeviceSummary, fetchDevices, registerDevice, type Device, type DeviceCreate, type DeviceFilters, type DeviceStatus, type DeviceSummary, type DeviceType } from './api'
 import './App.css'
 
-type DeviceStatus = 'online' | 'offline'
-type DeviceType = 'router' | 'switch' | 'server'
-
-type Device = {
-  device_id: string
-  name: string
-  device_type: DeviceType
-  ip_address: string
-  status: DeviceStatus
-}
+const emptyFilters: DeviceFilters = { search: '', status: '', deviceType: '' }
 
 function App() {
   const [devices, setDevices] = useState<Device[]>([])
+  const [summary, setSummary] = useState<DeviceSummary | null>(null)
+  const [filters, setFilters] = useState<DeviceFilters>(emptyFilters)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
+  const [formOpen, setFormOpen] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
+  const [successMessage, setSuccessMessage] = useState<string | null>(null)
 
   useEffect(() => {
     const controller = new AbortController()
 
-    async function loadDevices() {
+    async function loadInventory() {
       setLoading(true)
       setError(null)
       try {
-        const response = await fetch('/api/devices', { signal: controller.signal })
-        if (!response.ok) throw new Error(`Device request failed (${response.status})`)
-        setDevices((await response.json()) as Device[])
+        const [deviceRows, fullSummary] = await Promise.all([
+          fetchDevices(filters, controller.signal),
+          fetchDeviceSummary(controller.signal),
+        ])
+        setDevices(deviceRows)
+        setSummary(fullSummary)
       } catch (requestError) {
         if (requestError instanceof DOMException && requestError.name === 'AbortError') return
         setError(requestError instanceof Error ? requestError.message : 'Unable to load devices')
@@ -36,12 +37,42 @@ function App() {
       }
     }
 
-    void loadDevices()
+    void loadInventory()
     return () => controller.abort()
-  }, [refreshKey])
+  }, [filters, refreshKey])
 
-  const onlineCount = devices.filter((device) => device.status === 'online').length
-  const offlineCount = devices.filter((device) => device.status === 'offline').length
+  async function handleRegister(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setSubmitting(true)
+    setFormError(null)
+    setSuccessMessage(null)
+    const formData = new FormData(event.currentTarget)
+    const device: DeviceCreate = {
+      device_id: String(formData.get('device_id')).trim(),
+      name: String(formData.get('name')).trim(),
+      device_type: String(formData.get('device_type')) as DeviceType,
+      ip_address: String(formData.get('ip_address')).trim(),
+      status: String(formData.get('status')) as DeviceStatus,
+    }
+
+    try {
+      const created = await registerDevice(device)
+      setSuccessMessage(`${created.name} was registered successfully.`)
+      setFormOpen(false)
+      setFilters(emptyFilters)
+      setRefreshKey((key) => key + 1)
+    } catch (requestError) {
+      setFormError(requestError instanceof Error ? requestError.message : 'Unable to register device')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  function updateFilter<K extends keyof DeviceFilters>(key: K, value: DeviceFilters[K]) {
+    setFilters((current) => ({ ...current, [key]: value }))
+  }
+
+  const hasActiveFilters = Boolean(filters.search || filters.status || filters.deviceType)
 
   return (
     <div className="app-shell">
@@ -65,35 +96,42 @@ function App() {
             <h1 id="page-title">Device inventory</h1>
             <p className="page-description">Live status across registered network infrastructure.</p>
           </div>
-          <button
-            className="refresh-button"
-            type="button"
-            onClick={() => setRefreshKey((key) => key + 1)}
-            disabled={loading}
-            aria-label="Refresh device inventory"
-            title="Refresh inventory"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M20 7v5h-5M4 17v-5h5" />
-              <path d="M5.6 9a7 7 0 0 1 11.6-2L20 12M4 12l2.8 5a7 7 0 0 0 11.6-2" />
-            </svg>
-          </button>
+          <div className="heading-actions">
+            <button
+              className="refresh-button"
+              type="button"
+              onClick={() => setRefreshKey((key) => key + 1)}
+              disabled={loading}
+              aria-label="Refresh device inventory"
+              title="Refresh inventory"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M20 7v5h-5M4 17v-5h5" />
+                <path d="M5.6 9a7 7 0 0 1 11.6-2L20 12M4 12l2.8 5a7 7 0 0 0 11.6-2" />
+              </svg>
+            </button>
+            <button className="add-device-button" type="button" onClick={() => { setFormError(null); setFormOpen(true) }}>
+              <span aria-hidden="true">+</span>Add Device
+            </button>
+          </div>
         </section>
+
+        {successMessage && <div className="success-banner" role="status">{successMessage}</div>}
 
         <section className="summary-grid" aria-label="Device summary">
           <article className="summary-item summary-total">
             <div className="summary-label"><span className="summary-icon inventory-icon" aria-hidden="true">▤</span>Total devices</div>
-            <div className="summary-value">{loading ? '—' : devices.length}</div>
+            <div className="summary-value">{summary?.total_devices ?? '—'}</div>
             <div className="summary-foot">Registered in NetPulse</div>
           </article>
           <article className="summary-item summary-online">
             <div className="summary-label"><span className="summary-icon online-icon" aria-hidden="true">●</span>Online</div>
-            <div className="summary-value">{loading ? '—' : onlineCount}</div>
+            <div className="summary-value">{summary?.online_count ?? '—'}</div>
             <div className="summary-foot">Devices responding</div>
           </article>
           <article className="summary-item summary-offline">
             <div className="summary-label"><span className="summary-icon offline-icon" aria-hidden="true">◌</span>Offline</div>
-            <div className="summary-value">{loading ? '—' : offlineCount}</div>
+            <div className="summary-value">{summary?.offline_count ?? '—'}</div>
             <div className="summary-foot">Devices needing attention</div>
           </article>
         </section>
@@ -102,9 +140,41 @@ function App() {
           <div className="section-heading">
             <div>
               <h2 id="inventory-title">All devices</h2>
-              <p>{loading ? 'Loading inventory' : `${devices.length} ${devices.length === 1 ? 'device' : 'devices'} in inventory`}</p>
+              <p>{loading ? 'Loading inventory' : `${devices.length} ${devices.length === 1 ? 'device' : 'devices'} shown`}</p>
             </div>
             {!loading && !error && <span className="live-label"><span />LIVE INVENTORY</span>}
+          </div>
+
+          <div className="filter-toolbar">
+            <label className="search-control">
+              <span className="sr-only">Search devices</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3" /><path d="m15.5 15.5 4 4" /></svg>
+              <input
+                type="search"
+                value={filters.search}
+                onChange={(event) => updateFilter('search', event.target.value)}
+                placeholder="Search name or IP address"
+                aria-label="Search devices by name or IP address"
+              />
+            </label>
+            <label className="filter-control">
+              <span className="sr-only">Filter by status</span>
+              <select value={filters.status} onChange={(event) => updateFilter('status', event.target.value as DeviceFilters['status'])} aria-label="Filter by status">
+                <option value="">All statuses</option>
+                <option value="online">Online</option>
+                <option value="offline">Offline</option>
+              </select>
+            </label>
+            <label className="filter-control">
+              <span className="sr-only">Filter by device type</span>
+              <select value={filters.deviceType} onChange={(event) => updateFilter('deviceType', event.target.value as DeviceFilters['deviceType'])} aria-label="Filter by device type">
+                <option value="">All device types</option>
+                <option value="router">Router</option>
+                <option value="switch">Switch</option>
+                <option value="server">Server</option>
+              </select>
+            </label>
+            {hasActiveFilters && <button className="clear-filters" type="button" onClick={() => setFilters(emptyFilters)}>Clear filters</button>}
           </div>
 
           {loading && <div className="state-panel" role="status"><span className="spinner" />Loading device inventory…</div>}
@@ -116,7 +186,9 @@ function App() {
             </div>
           )}
           {!loading && !error && devices.length === 0 && (
-            <div className="state-panel empty-panel" role="status">No devices have been registered yet.</div>
+            <div className="state-panel empty-panel" role="status">
+              {hasActiveFilters ? 'No devices match these filters.' : 'No devices have been registered yet.'}
+            </div>
           )}
           {!loading && !error && devices.length > 0 && (
             <div className="table-wrap">
@@ -156,6 +228,63 @@ function App() {
         </section>
       </main>
       <footer className="app-footer"><span>NETPULSE OPERATIONS</span><span>Inventory synced from local API</span></footer>
+
+      {formOpen && (
+        <div className="modal-backdrop">
+          <section className="device-dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+            <div className="dialog-heading">
+              <div><p className="eyebrow">DEVICE REGISTRATION</p><h2 id="dialog-title">Add a device</h2></div>
+              <button className="dialog-close" type="button" onClick={() => setFormOpen(false)} aria-label="Close form">×</button>
+            </div>
+            <form onSubmit={handleRegister}>
+              <label className="form-field">
+                <span>Device ID</span>
+                <input name="device_id" required autoFocus autoComplete="off" placeholder="e.g. RTR-106" />
+              </label>
+              <label className="form-field">
+                <span>Device name</span>
+                <input name="name" required maxLength={120} placeholder="e.g. Chennai Edge Router" />
+              </label>
+              <div className="form-row">
+                <label className="form-field">
+                  <span>Device type</span>
+                  <select name="device_type" required defaultValue="router">
+                    <option value="router">Router</option>
+                    <option value="switch">Switch</option>
+                    <option value="server">Server</option>
+                  </select>
+                </label>
+                <label className="form-field">
+                  <span>Initial status</span>
+                  <select name="status" defaultValue="online">
+                    <option value="online">Online</option>
+                    <option value="offline">Offline</option>
+                  </select>
+                </label>
+              </div>
+              <label className="form-field">
+                <span>IPv4 address</span>
+                <input
+                  name="ip_address"
+                  required
+                  inputMode="decimal"
+                  autoComplete="off"
+                  pattern="^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$"
+                  title="Enter a valid IPv4 address"
+                  placeholder="192.168.80.10"
+                />
+              </label>
+              {formError && <p className="form-error" role="alert">{formError}</p>}
+              <div className="dialog-actions">
+                <button className="cancel-button" type="button" onClick={() => setFormOpen(false)} disabled={submitting}>Cancel</button>
+                <button className="submit-button" type="submit" disabled={submitting}>
+                  {submitting ? <><span className="spinner small-spinner" />Saving…</> : 'Register device'}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
     </div>
   )
 }

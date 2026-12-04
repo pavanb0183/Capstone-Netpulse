@@ -102,3 +102,21 @@ def test_summary_probe_and_centralized_errors(client):
         "offline_count": 1,
         "device_types": ["router", "switch"],
     }
+
+
+def test_device_filters_pagination_and_validation(client):
+    records = [
+        {"device_id": "RTR-1", "name": "Cisco Router", "device_type": "router", "ip_address": "192.168.60.11", "status": "online"},
+        {"device_id": "RTR-2", "name": "Branch Router", "device_type": "router", "ip_address": "192.168.60.12", "status": "offline"},
+        {"device_id": "SW-1", "name": "Office Switch", "device_type": "switch", "ip_address": "10.20.60.21", "status": "online"},
+    ]
+    for record in records:
+        assert client.post("/devices", json=record).status_code == 201
+
+    assert len(client.get("/devices?status=offline").json()) == 1
+    assert len(client.get("/devices?device_type=router").json()) == 2
+    assert client.get("/devices?search=Cisco").json()[0]["device_id"] == "RTR-1"
+    assert len(client.get("/devices?limit=5&offset=1").json()) == 2
+    assert client.get("/devices?limit=0").status_code == 422
+    assert client.get("/devices?limit=101").status_code == 422
+    assert client.get("/devices?offset=-1").status_code == 422

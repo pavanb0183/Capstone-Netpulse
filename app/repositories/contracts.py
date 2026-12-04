@@ -6,7 +6,14 @@ from app.models import AlertResponse, DeviceResponse, DeviceStatus
 class DeviceRepository(Protocol):
     def add_device(self, device: DeviceResponse) -> DeviceResponse: ...
 
-    def list_devices(self) -> list[DeviceResponse]: ...
+    def list_devices(
+        self,
+        status: str | None = None,
+        device_type: str | None = None,
+        search: str | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[DeviceResponse]: ...
 
     def get_device(self, device_id: str) -> DeviceResponse | None: ...
 

@@ -21,8 +21,31 @@ class SQLAlchemyDeviceRepository:
         self._session.flush()
         return self._device_to_response(row)
 
-    def list_devices(self) -> list[DeviceResponse]:
-        rows = self._session.scalars(select(DeviceRow).order_by(DeviceRow.device_id)).all()
+    def list_devices(
+        self,
+        status: str | None = None,
+        device_type: str | None = None,
+        search: str | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[DeviceResponse]:
+        statement = select(DeviceRow).order_by(DeviceRow.device_id)
+        if status:
+            statement = statement.where(DeviceRow.status == status)
+        if device_type:
+            statement = statement.where(DeviceRow.device_type == device_type)
+        if search:
+            needle = f"%{search}%"
+            statement = statement.where(
+                DeviceRow.name.ilike(needle)
+                | DeviceRow.device_id.ilike(needle)
+                | DeviceRow.ip_address.ilike(needle)
+            )
+        if limit is not None:
+            statement = statement.limit(limit).offset(offset)
+        elif offset:
+            statement = statement.offset(offset)
+        rows = self._session.scalars(statement).all()
         return [self._device_to_response(row) for row in rows]
 
     def get_device(self, device_id: str) -> DeviceResponse | None:

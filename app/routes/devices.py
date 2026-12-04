@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 import structlog
 
 from sqlalchemy.orm import Session
@@ -33,9 +33,22 @@ def register_device(device: DeviceCreate, device_service: DeviceService = Depend
     return device_service.register(device)
 
 
+DEFAULT_PAGE_SIZE = 50
+
+
 @router.get("/devices", response_model=list[DeviceResponse])
-def list_devices(device_service: DeviceService = Depends(get_service)):
-    return device_service.list()
+def list_devices(
+    status_filter: str | None = Query(default=None, alias="status"),
+    device_type: str | None = Query(default=None),
+    search: str | None = Query(default=None),
+    limit: int | None = Query(default=None, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    device_service: DeviceService = Depends(get_service),
+):
+    effective_limit = limit
+    if effective_limit is None and offset:
+        effective_limit = DEFAULT_PAGE_SIZE
+    return device_service.list(status_filter, device_type, search, effective_limit, offset)
 
 
 @router.get("/devices/summary", response_model=DeviceSummary)

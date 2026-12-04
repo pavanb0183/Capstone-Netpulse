@@ -55,6 +55,23 @@ NetPulse now stores devices and alerts in `netpulse.db` in the project directory
 
 Uvicorn is the ASGI server, FastAPI is the ASGI application, and ASGI supports async endpoints such as the simulated probe. Synchronous SQLAlchemy database operations run in sync route handlers in this beginner lab; WSGI is the older synchronous server interface used for traditional web frameworks. SQLite lookups should not be placed directly in async routes for a larger production application.
 
+## Structured logging and request tracing
+
+NetPulse emits application events as one JSON object per log line. Request tracing is provided by `X-Request-ID`: send a safe value containing 1-64 letters, numbers, underscores or hyphens, or let middleware generate one. The response always returns the same ID. Stable event fields include `event`, `level`, `timestamp`, `request_id`, and `device_id` where relevant.
+
+Use `request_id` to correlate middleware, service, and alert events for one HTTP request. Use `device_id` to identify the target device; the two values are intentionally different. `INFO` records successful operations, `WARNING` records handled 404/409 domain errors, and `ERROR` records unexpected failures. Request completion includes method, path template, status code, and duration in milliseconds.
+
+Log only safe fields. Do not log request bodies, credentials, passwords, tokens, authorization values, or connection URLs. A redaction processor masks exact sensitive keys such as `password`, `token`, `api_key`, `authorization`, and `secret`, but it is a last-resort safety net.
+
+Example Bash trace:
+
+```bash
+curl -i -X PATCH "http://127.0.0.1:8000/devices/RTR-401/status" \
+  -H "Content-Type: application/json" \
+  -H "X-Request-ID: lab-trace-401" \
+  -d '{"status":"offline"}'
+```
+
 Run the standalone temporary-database CRUD demonstration:
 
 ```bash

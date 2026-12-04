@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, status
+import structlog
 
 from sqlalchemy.orm import Session
 
@@ -10,6 +11,7 @@ from app.services.probe import simulate_device_probe
 
 
 router = APIRouter()
+route_logger = structlog.get_logger("netpulse.routes")
 
 
 def get_service(session: Session = Depends(get_session, scope="function")) -> DeviceService:
@@ -27,6 +29,7 @@ def get_repository(session: Session = Depends(get_session, scope="function")) ->
     responses={409: {"description": "Device ID already exists"}},
 )
 def register_device(device: DeviceCreate, device_service: DeviceService = Depends(get_service)):
+    route_logger.info("device_registration_requested", device_id=device.device_id)
     return device_service.register(device)
 
 

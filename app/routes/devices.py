@@ -1,22 +1,23 @@
 from fastapi import APIRouter, Depends, status
 
+from sqlalchemy.orm import Session
+
+from app.db.database import get_session
 from app.models import AlertResponse, DeviceCreate, DeviceResponse, DeviceSummary, ProbeResponse, StatusUpdate
-from app.repositories.device_repository import InMemoryDeviceRepository
+from app.repositories.sqlalchemy_device_repository import SQLAlchemyDeviceRepository
 from app.services.device_service import DeviceService
 from app.services.probe import simulate_device_probe
 
 
 router = APIRouter()
-repository = InMemoryDeviceRepository()
-service = DeviceService(repository)
 
 
-def get_service() -> DeviceService:
-    return service
+def get_service(session: Session = Depends(get_session, scope="function")) -> DeviceService:
+    return DeviceService(SQLAlchemyDeviceRepository(session))
 
 
-def get_repository() -> InMemoryDeviceRepository:
-    return repository
+def get_repository(session: Session = Depends(get_session, scope="function")) -> SQLAlchemyDeviceRepository:
+    return SQLAlchemyDeviceRepository(session)
 
 
 @router.post(
@@ -70,7 +71,7 @@ def update_device_status(
 
 
 @router.get("/alerts", response_model=list[AlertResponse])
-def list_alerts(device_repository: InMemoryDeviceRepository = Depends(get_repository)):
+def list_alerts(device_repository: SQLAlchemyDeviceRepository = Depends(get_repository)):
     return device_repository.list_alerts()
 
 

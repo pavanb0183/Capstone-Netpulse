@@ -1,11 +1,13 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from app.db import models as db_models
+from app.db.database import Base, engine
 from app.routes.devices import router
 from app.services.device_service import DeviceAlreadyExistsError, DeviceNotFoundError
 
 
-app = FastAPI(title="NetPulse", description="In-memory device monitoring API.")
+app = FastAPI(title="NetPulse", description="Persistent SQLite device monitoring API.")
 
 
 @app.exception_handler(DeviceAlreadyExistsError)
@@ -18,4 +20,5 @@ async def device_not_found_handler(request: Request, exc: DeviceNotFoundError):
     return JSONResponse(status_code=404, content={"detail": "Device not found"})
 
 
+Base.metadata.create_all(bind=engine)
 app.include_router(router)

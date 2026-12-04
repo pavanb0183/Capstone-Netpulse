@@ -49,7 +49,17 @@ Compare sequential and concurrent waits:
 python -m examples.async_probe_demo
 ```
 
-All data remains in memory and resets whenever the application process restarts.
+## SQLite persistence and Python runtime
+
+NetPulse now stores devices and alerts in `netpulse.db` in the project directory. The file is ignored by Git and persists across Uvicorn restarts. Device status and its offline alert are committed together by the request-scoped SQLAlchemy session.
+
+Uvicorn is the ASGI server, FastAPI is the ASGI application, and ASGI supports async endpoints such as the simulated probe. Synchronous SQLAlchemy database operations run in sync route handlers in this beginner lab; WSGI is the older synchronous server interface used for traditional web frameworks. SQLite lookups should not be placed directly in async routes for a larger production application.
+
+Run the standalone temporary-database CRUD demonstration:
+
+```bash
+python -m examples.sqlite_crud_demo
+```
 
 ## Architecture
 
